@@ -1,6 +1,6 @@
 # ClickHouse Observability demo
 
-Load the OpenTelemetry telescope-shop snapshot into your own ClickHouse Cloud service, keep it current with a daily job, then walk a checkout incident in ClickStack.
+Load the OpenTelemetry telescope-shop snapshot into your own ClickHouse Cloud service, shift its timestamps so the demo looks current, then walk a checkout incident in ClickStack.
 
 | What | Name |
 | --- | --- |
@@ -46,11 +46,9 @@ clickhouse client \
   --password 'YOUR_PASSWORD'
 ```
 
-## 3. Shift the data every day
+## 3. Shift the timestamps
 
-[`load_scripts/otel_demo`](load_scripts/otel_demo) is the [otel_v2 loader](https://github.com/ClickHouse/sql.clickhouse.com/tree/main/load_scripts/otel_v2). Each run reads `otel_demo_source`, places the earliest timestamp at `now() - 29 hours`, and swaps the result into `otel`. The source snapshot is left as-is.
-
-Run it once:
+[`load_scripts/otel_demo`](load_scripts/otel_demo) is the [otel_v2 loader](https://github.com/ClickHouse/sql.clickhouse.com/tree/main/load_scripts/otel_v2). Each run reads `otel_demo_source`, places the earliest timestamp at `now() - 29 hours`, and swaps the result into `otel`. The source snapshot is left as-is. Run it once before the walkthrough. Run it again when the demo looks old. A schedule is optional.
 
 ```bash
 cd load_scripts/otel_demo
@@ -59,21 +57,26 @@ set -a && source env.local && set +a
 ./ingest.sh
 ```
 
-`SELECT max(Timestamp) FROM otel.otel_logs` should be recent.
+`SELECT max(Timestamp) FROM otel.otel_logs` should be recent. You need the [clickhouse client](https://clickhouse.com/docs/install) on the machine that runs the script.
 
-Deploy the same container daily with Cloud Run. From `load_scripts/otel_demo`:
+### Optional: run it every day
+
+Any machine that can reach port 9440 can rerun `./ingest.sh`. A crontab entry is enough:
+
+```cron
+15 6 * * * cd /path/to/load_scripts/otel_demo && set -a && . ./env.local && set +a && ./ingest.sh
+```
+
+If you already use Google Cloud, [`cloudbuild.yaml`](load_scripts/otel_demo/cloudbuild.yaml) builds the same script as the Cloud Run job `ch-otel-demo` in `us-central1`. From `load_scripts/otel_demo`:
 
 ```bash
 gcloud config set project YOUR_PROJECT_ID
 gcloud builds submit --config cloudbuild.yaml
-
 gcloud run jobs update ch-otel-demo \
   --region us-central1 \
   --set-env-vars CLICKHOUSE_HOST=YOUR_SERVICE.REGION.CLOUD.clickhouse.cloud,CLICKHOUSE_USER=default,CLICKHOUSE_DATABASE=otel,CLICKHOUSE_DATABASE_SOURCE=otel_demo_source,HOURS=29 \
   --set-env-vars CLICKHOUSE_PASSWORD='YOUR_PASSWORD'
-
 gcloud run jobs execute ch-otel-demo --region us-central1 --wait
-
 gcloud scheduler jobs create http otel-demo-daily \
   --location us-central1 \
   --schedule "15 6 * * *" \
@@ -83,13 +86,13 @@ gcloud scheduler jobs create http otel-demo-daily \
   --oauth-service-account-email YOUR_SCHEDULER_SA@YOUR_PROJECT_ID.iam.gserviceaccount.com
 ```
 
-The scheduler service account needs permission to run the job. If the ClickHouse service has an IP allow list, allow the job's egress address. A failed run stops before the table swap, so the previous `otel` data stays.
+The scheduler service account needs permission to run the job. If the ClickHouse service has an IP allow list, allow the machine or job that runs the script. A failed run stops before the table swap, so the previous `otel` data stays.
 
 ## 4. Walk the checkout incident
 
 This is the [remote demo dataset](https://clickhouse.com/docs/clickstack/example-datasets/remote-demo-data) flow, against your `otel` database. Customers cannot finish paying for telescopes. Support escalated it. You confirm the cause in logs, traces, metrics, and one user's session.
 
-ClickHouse Observability cannot query the public playground as a remote database. Connect ClickStack to **this** service instead. Set **Logs**, **Traces**, **Metrics**, and **Sessions** to database `otel`. Set the time picker to the **last 1 day**. Widen it if the error bars sit outside that window. The exact hours move, because the job replays the snapshot.
+ClickHouse Observability cannot query the public playground as a remote database. Connect ClickStack to **this** service instead. Set **Logs**, **Traces**, **Metrics**, and **Sessions** to database `otel`. Set the time picker to the **last 1 day**. Widen it if the error bars sit outside that window. The exact hours move each time you run the shift script.
 
 1. Open **Search** on **Logs**. Filter `SeverityText` to `error`.
 
