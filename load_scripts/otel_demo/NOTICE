@@ -1,0 +1,15 @@
+ingest.sh, Dockerfile, and cloudbuild.yaml are adapted from
+https://github.com/ClickHouse/sql.clickhouse.com/tree/main/load_scripts/otel_v2
+which is licensed under the Apache License, Version 2.0.
+
+Copyright ClickHouse, Inc.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Changes: destination database `otel`, source database `otel_demo_source`,
+required ClickHouse host and password, and an explicit column list on the
+logs insert so it matches the ClickStack logs table.
